@@ -1,4 +1,4 @@
 test_id,test_case,expected,observed,pass_fail,evidence
-T01,Normal input,,,,
-T02,Missing or empty input,,,,
-T03,Constraint violation,,,,
+T01,Normal input,Accept 24 records,PASS - 24 records (exit 0),PASS,evidence/deployment/T01.log
+T02,Missing or empty input,Reject empty CSV,FAIL - empty file or no header (exit 1),PASS,evidence/deployment/T02.log
+T03,Constraint violation,Reject negative duration and restore baseline,FAIL - row 2 duration -10 (exit 1). Restored 24 records and matched SHA-256 (script exit 0),PASS,evidence/deployment/T03.log

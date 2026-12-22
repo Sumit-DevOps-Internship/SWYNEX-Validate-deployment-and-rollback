@@ -1,228 +1,70 @@
-# SWYNEX – Containerize Demo
+# SWYNEX Task 4 — Validate deployment and rollback
 
-## 1. Project Overview
+This local simulation tests whether a failed CSV deployment restores the exact file that passed validation. **All three cases passed.** The candidate failed validation as intended, and the restored file matched the original byte for byte.
 
-This project containerizes the simulated Delivery Pipeline validator using Docker.
+## Repository guide
 
-It builds on the previous CI testing task and packages the existing Python CSV validation application into a Docker image.
-
-The container:
-- Uses the official `python:3.14-slim` base image.
-- Runs the validator as a non-root user (`appuser`).
-- Accepts a CSV file path through a command-line argument.
-- Supports read-only input bind mounts.
-- Returns the validator's exit code to the host.
-
-This is a synthetic learning project, not a production delivery pipeline.
-
-## 2. Technology Stack
-
-- Python 3.14
-- Docker Engine
-- Docker Compose (available in the development environment; not required to run this container)
-- pytest
-- Ruff
-- Git and GitHub
-- GitHub Actions
-
-## 3. Repository Structure
-
-```text
-.
-├── .dockerignore
-├── Dockerfile
-├── .github/
-│   └── workflows/
-│       └── ci.yml
-├── data/
-│   ├── input/
-│   └── output/
-├── docs/
-│   ├── assumptions.md
-│   ├── containerization.md
-│   └── implementation-decisions.md
-├── evidence/
-│   ├── T01-output.log
-│   ├── T01-exitcode.txt
-│   ├── T02-output.log
-│   ├── T02-exitcode.txt
-│   ├── T03-output.log
-│   ├── T03-exitcode.txt
-│   ├── identity-output.log
-│   └── identity-exitcode.txt
-├── tests/
-├── validation/
-│   ├── test-inputs/
-│   ├── validate_data.py
-│   └── validation-results.csv
-├── .gitignore
-├── pyproject.toml
-├── requirements-dev.txt
-└── README.md
-```
-
-## 4. Prerequisites
-
-The following tools are required to build and run the container:
-
-- Docker Engine installed and running.
-- Permission to execute Docker commands.
-- The repository cloned locally.
-- The supplied project input files available in the repository.
-
-Verify Docker installation:
-
-```bash
-docker --version
-docker info
-```
-
-## 5. Build the Docker Image
-
-From the repository root, execute:
-
-```bash
-docker build -t swynex-validator .
-```
-
-This builds the image using the repository's Dockerfile and tags it as `swynex-validator`.
-
-Verify the image:
-
-```bash
-docker image ls swynex-validator
-```
-
-Inspect the configured runtime user:
-
-```bash
-docker image inspect swynex-validator \
-  --format 'Configured user: {{.Config.User}}'
-```
-
-Observed configuration: `appuser`.
-
-## 6. Non-Root Container Execution
-
-The Dockerfile creates:
-- User: `appuser`
-- UID: `1000`
-- Group: `appgroup`
-- GID: `1000`
-
-Verify the actual container process identity:
-
-```bash
-docker run --rm --entrypoint id swynex-validator
-```
-
-Observed output:
-
-```text
-uid=1000(appuser) gid=1000(appgroup) groups=1000(appgroup)
-```
-
-Evidence:
-- `evidence/identity-output.log`
-- `evidence/identity-exitcode.txt`
-
-Running as a non-root user follows the principle of least privilege and reduces the privileges available to the application.
-
-## 7. Environment Configuration
-
-The Dockerfile defines two environment variables:
-
-| Variable | Purpose |
+| Location | Purpose |
 |---|---|
-| `PYTHONDONTWRITEBYTECODE=1` | Prevents Python from generating `.pyc` files. |
-| `PYTHONUNBUFFERED=1` | Makes application output available promptly through stdout and stderr. |
+| [data/input](data/input/) | Supplied synthetic records, dictionary, mock JSON and [completed results](data/input/validation-template.csv) |
+| [data/output](data/output/) | Earlier working copy, unused by the deployment script |
+| [validation](validation/) | Existing Python validator and empty test fixture |
+| [deployment](deployment/) | Bash script, candidate under `releases/` and generated CSV under `active/` |
+| [evidence/deployment](evidence/deployment/) | Task 4 logs and exit codes |
+| [docs](docs/) | [Plan and execution report](docs/task4-implementation-plan.md), [assumptions](docs/assumptions.md) and [decisions](docs/implementation-decisions.md) |
 
-No application-specific environment variables are required. The input CSV path is provided through the command-line argument.
+The supplied CSV contains 24 synthetic runs. The [rollback candidate](deployment/releases/candidate-invalid.csv) preserves all five fields and changes one value. For RUN-0001, duration changes from 41 seconds to −10. The validator rejects negative durations.
 
-## 8. Running the Validator
+## Reproduce the recorded cases
 
-The input directory is mounted read-only inside the container.
+Use Bash, Python 3 and GNU coreutils (including sha256sum and mv with -T). Run each block from the repository root in an interactive shell. Docker, credentials and third-party Python packages are unnecessary. These commands print results without updating the saved logs.
 
-Execute:
+### T01 — Normal input
 
 ```bash
-docker run --rm \
-  --mount type=bind,source="$(pwd)/data/input",target=/app/data/input,readonly \
-  swynex-validator \
-  /app/data/input/practice-data.csv
+python3 validation/validate_data.py data/input/practice-data.csv
+echo "$?"
 ```
 
-Observed output:
+### T02 — Empty input
 
-```text
-RESULT: PASS
-Validation successful. Records checked: 24
+```bash
+python3 validation/validate_data.py validation/test-inputs/empty.csv
+echo "$?"
 ```
 
-The read-only mount prevents the container from accidentally modifying the host's input data.
+Exit 1 is expected here. Check that the diagnostic identifies an empty file or missing header.
 
-## 9. Container Validation Results
+### T03 — Deploy the synthetic candidate and recover
 
-Three validation cases were executed against the container.
+**Use a disposable checkout or confirm the active CSV can be replaced.** Each run overwrites `deployment/active/practice-data.csv` with the supplied baseline before saving a temporary backup. Run one deployment at a time with write access to `deployment/`.
 
-| Test ID | Input file | Expected result | Observed result | Exit code | Outcome |
-|---|---|---|---|---|---|
-| T01 | `data/input/practice-data.csv` | PASS | PASS (24 records) | 0 | PASS |
-| T02 | `validation/test-inputs/empty.csv` | FAIL | Empty input rejected | 1 | PASS |
-| T03 | `validation/test-inputs/invalid-duration.csv` | FAIL | Negative duration rejected | 1 | PASS |
+```bash
+bash deployment/deploy_and_rollback.sh
+echo "$?"
+```
 
-A negative test is considered successful when the validator correctly rejects the invalid input and returns the expected exit code.
+The script validates and hashes the active baseline, saves a copy, then replaces the active CSV with the candidate. A valid candidate stays active. On rejection, the script restores the saved copy, reruns validation and checks that the restored SHA-256 matches the baseline and differs from the candidate. Both acceptance and verified recovery can return 0. Read the log to distinguish them.
 
-### Evidence files
+### Independently check the final state
 
-| Test | Output evidence | Exit-code evidence |
-|---|---|---|
-| T01 | `evidence/T01-output.log` | `evidence/T01-exitcode.txt` |
-| T02 | `evidence/T02-output.log` | `evidence/T02-exitcode.txt` |
-| T03 | `evidence/T03-output.log` | `evidence/T03-exitcode.txt` |
-| Identity | `evidence/identity-output.log` | `evidence/identity-exitcode.txt` |
+```bash
+python3 validation/validate_data.py deployment/active/practice-data.csv
+sha256sum data/input/practice-data.csv deployment/active/practice-data.csv deployment/releases/candidate-invalid.csv
+```
 
-These files contain the recorded execution outputs and exit codes.
+Expect 24 valid records. Compare the first two digests for equality and confirm the third differs. The checksum command alone only computes the digests.
 
-## 10. Existing CI Quality Gates
+## Recorded results and evidence
 
-The CI workflow inherited from the previous task is retained.
+| Check | Observed result | Log | Exit code |
+|---|---|---|---|
+| T01 · PASS | Accepted 24 records | [T01](evidence/deployment/T01.log) | [0](evidence/deployment/T01-exitcode.txt) |
+| T02 · PASS | Rejected empty input | [T02](evidence/deployment/T02.log) | [1](evidence/deployment/T02-exitcode.txt) |
+| T03 · PASS | Rejected −10 at row 2 (validator exit 1), restored 24 valid records | [T03](evidence/deployment/T03.log) | [0 for script](evidence/deployment/T03-exitcode.txt) |
+| Final validation | Accepted 24 records | [Active file](evidence/deployment/final-active.log) | [0](evidence/deployment/final-active-exitcode.txt) |
+| SHA-256 | Original and active identical, candidate distinct | [Full digests](evidence/deployment/sha256.log) | [0](evidence/deployment/sha256-exitcode.txt) |
 
-It includes:
-- pytest for automated testing.
-- Ruff for linting.
-- Ruff format checks.
-- GitHub Actions for CI execution.
+## Limits
 
-The workflow is located at:
-
-`.github/workflows/ci.yml`
-
-The existing workflow triggers on pushes and pull requests targeting:
-- `main`
-- `develop`
-- `feature/task-2-ci-tests`
-
-The Task 3 branch, `feature/task-3-containerization`, is not currently included in the workflow trigger configuration.
-
-Development dependencies are listed in `requirements-dev.txt`.
-
-## 11. Current Limitations
-
-- The validator accepts a single CSV file path.
-- Batch processing and automatic directory scanning are not supported.
-- Application-specific environment-variable configuration is not implemented.
-- The application runs synchronously and exits after validation.
-- The container does not generate output files.
-- The runtime image does not include pytest or Ruff because they are development-time tools.
-
-## 12. Additional Documentation
-
-For further implementation details, refer to:
-
-- `docs/assumptions.md`
-- `docs/implementation-decisions.md`
-- `docs/containerization.md`
-- `validation/validation-results.csv`
-
-Note: `validation/validation-results.csv` retains the validation records from the preceding task. Task 3 container execution results are documented separately in the evidence files listed in Section 9.
+This exercise replaces one local file. It covers neither production application deployment nor live traffic routing. The backup lasts only for the current run. An interruption can leave the candidate active. Earlier [container instructions](docs/containerization.md) and [validation results](validation/validation-results.csv) describe previous tasks.
