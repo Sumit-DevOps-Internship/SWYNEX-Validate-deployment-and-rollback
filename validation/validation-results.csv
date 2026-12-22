@@ -1,0 +1,4 @@
+test_id,test_case,expected,observed,pass_fail,evidence
+T01,Normal input,Validator PASS,Validator PASS - 24 records,PASS,evidence/T01-normal-input.log
+T02,Empty input,Validator FAIL,Validator FAIL - no header,PASS,evidence/T02-empty-input.log
+T03,Constraint violation,Validator FAIL,Validator FAIL - negative duration,PASS,evidence/T03-constraint-violation.log
