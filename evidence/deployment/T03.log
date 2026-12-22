@@ -1,0 +1,17 @@
+Establishing the baseline
+RESULT: PASS
+Validation successful. Records checked: 24
+Validator exit code: 0
+Baseline SHA-256: 355074ed67dbac320ee1608834d1d57f21ea0744fcce98f3858bbaa3af6535b5
+Activating the candidate
+Candidate SHA-256: b6334b2dda95541d6b641049b2128e67221e7bf995de8be29e15840699b99a68
+RESULT: FAIL
+Negative duration at row 2: -10
+Validator exit code: 1
+Candidate validation failed.
+Restoring the previous known-good file
+RESULT: PASS
+Validation successful. Records checked: 24
+Validator exit code: 0
+Restored SHA-256: 355074ed67dbac320ee1608834d1d57f21ea0744fcce98f3858bbaa3af6535b5
+Rollback successful. Restored file passed validation and matches the baseline.
